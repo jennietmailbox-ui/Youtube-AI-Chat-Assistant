@@ -47,7 +47,7 @@ app.get('/api/status', async (req, res) => {
 
 app.post('/api/users', async (req, res) => {
   try {
-    const { username, password, email } = req.body;
+    const { username, password, firstName, lastName } = req.body;
     if (!username || !password)
       return res.status(400).json({ error: 'Username and password required' });
     const name = String(username).trim().toLowerCase();
@@ -57,7 +57,8 @@ app.post('/api/users', async (req, res) => {
     await db.collection('users').insertOne({
       username: name,
       password: hashed,
-      email: email ? String(email).trim().toLowerCase() : null,
+      firstName: firstName ? String(firstName).trim() : '',
+      lastName: lastName ? String(lastName).trim() : '',
       createdAt: new Date().toISOString(),
     });
     res.json({ ok: true });
@@ -76,7 +77,7 @@ app.post('/api/users/login', async (req, res) => {
     if (!user) return res.status(401).json({ error: 'User not found' });
     const ok = await bcrypt.compare(password, user.password);
     if (!ok) return res.status(401).json({ error: 'Invalid password' });
-    res.json({ ok: true, username: name });
+    res.json({ ok: true, username: name, firstName: user.firstName || '', lastName: user.lastName || '' });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -151,7 +152,7 @@ app.patch('/api/sessions/:id/title', async (req, res) => {
 
 app.post('/api/messages', async (req, res) => {
   try {
-    const { session_id, role, content, imageData, charts, toolCalls } = req.body;
+    const { session_id, role, content, imageData, charts, toolCalls, csvName, jsonName } = req.body;
     if (!session_id || !role || content === undefined)
       return res.status(400).json({ error: 'session_id, role, content required' });
     const msg = {
@@ -163,6 +164,8 @@ app.post('/api/messages', async (req, res) => {
       }),
       ...(charts?.length && { charts }),
       ...(toolCalls?.length && { toolCalls }),
+      ...(csvName && { csvName }),
+      ...(jsonName && { jsonName }),
     };
     await db.collection('sessions').updateOne(
       { _id: new ObjectId(session_id) },
@@ -198,12 +201,134 @@ app.get('/api/messages', async (req, res) => {
           : undefined,
         charts: m.charts?.length ? m.charts : undefined,
         toolCalls: m.toolCalls?.length ? m.toolCalls : undefined,
+        csvName: m.csvName || undefined,
+        jsonName: m.jsonName || undefined,
       };
     });
     res.json(msgs);
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
+});
+
+// ── Image generation ─────────────────────────────────────────────────────────
+
+const GEMINI_KEY = process.env.REACT_APP_GEMINI_API_KEY || process.env.GEMINI_API_KEY || '';
+
+app.post('/api/generate-image', express.json({ limit: '20mb' }), async (req, res) => {
+  const { prompt, anchorImage, anchorMimeType } = req.body;
+  if (!prompt) return res.status(400).json({ error: 'prompt is required' });
+  if (!GEMINI_KEY) return res.status(500).json({ error: 'API key not configured' });
+
+  const hasAnchor = !!anchorImage;
+
+  // When anchor image provided → Gemini first (supports reference images)
+  // Text-only → Imagen first (faster, higher quality text-to-image)
+  const models = hasAnchor
+    ? ['gemini-2.0-flash-exp-image-generation', 'imagen-4.0-generate-001']
+    : ['imagen-4.0-generate-001', 'gemini-2.0-flash-exp-image-generation'];
+
+  const errors = [];
+
+  for (const model of models) {
+    try {
+      const isImagen = model.startsWith('imagen');
+      const url = isImagen
+        ? `https://generativelanguage.googleapis.com/v1beta/models/${model}:predict?key=${GEMINI_KEY}`
+        : `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${GEMINI_KEY}`;
+
+      let body;
+      if (isImagen) {
+        const instance = { prompt };
+        if (hasAnchor) instance.image = { bytesBase64Encoded: anchorImage };
+        body = { instances: [instance], parameters: { sampleCount: 1 } };
+      } else {
+        const parts = [{ text: prompt }];
+        if (hasAnchor) {
+          parts.push({ inlineData: { mimeType: anchorMimeType || 'image/png', data: anchorImage } });
+        }
+        body = {
+          contents: [{ parts }],
+          generationConfig: { responseModalities: ['TEXT', 'IMAGE'] },
+        };
+      }
+
+      console.log(`[Image] Trying ${model} (anchor=${hasAnchor})…`);
+      const apiRes = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+
+      if (!apiRes.ok) {
+        const errText = await apiRes.text();
+        console.log(`[Image] ${model} → ${apiRes.status}: ${errText.slice(0, 150)}`);
+        errors.push(`${model}: ${apiRes.status}`);
+        continue;
+      }
+
+      const data = await apiRes.json();
+
+      if (isImagen) {
+        const img = data.predictions?.[0];
+        if (img?.bytesBase64Encoded) {
+          console.log(`[Image] ${model} → success`);
+          return res.json({ imageData: img.bytesBase64Encoded, mimeType: img.mimeType || 'image/png' });
+        }
+        console.log(`[Image] ${model} → no image in prediction`);
+        errors.push(`${model}: no image in response`);
+        continue;
+      }
+
+      const resParts = data.candidates?.[0]?.content?.parts || [];
+      const imagePart = resParts.find((p) => p.inlineData);
+      if (imagePart) {
+        console.log(`[Image] ${model} → success`);
+        return res.json({ imageData: imagePart.inlineData.data, mimeType: imagePart.inlineData.mimeType || 'image/png' });
+      }
+
+      console.log(`[Image] ${model} → 200 but no image in response`);
+      errors.push(`${model}: no image in response`);
+    } catch (err) {
+      console.log(`[Image] ${model} → error: ${err.message}`);
+      errors.push(`${model}: ${err.message}`);
+    }
+  }
+
+  res.status(502).json({ error: `All image models failed: ${errors.join('; ')}` });
+});
+
+// ── YouTube channel download (SSE) ───────────────────────────────────────────
+
+const { downloadChannel } = require('./youtube');
+
+app.get('/api/youtube/download', async (req, res) => {
+  const handle = req.query.handle;
+  const maxVideos = Math.min(Math.max(parseInt(req.query.maxVideos) || 10, 1), 100);
+
+  if (!handle) return res.status(400).json({ error: 'handle is required' });
+
+  res.writeHead(200, {
+    'Content-Type': 'text/event-stream',
+    'Cache-Control': 'no-cache',
+    Connection: 'keep-alive',
+    'X-Accel-Buffering': 'no',
+  });
+
+  const send = (event, data) => {
+    res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+  };
+
+  try {
+    const result = await downloadChannel(handle, maxVideos, (progress) => {
+      send('progress', progress);
+    });
+    send('complete', result);
+  } catch (err) {
+    send('error', { message: err.message });
+  }
+
+  res.end();
 });
 
 // ─────────────────────────────────────────────────────────────────────────────

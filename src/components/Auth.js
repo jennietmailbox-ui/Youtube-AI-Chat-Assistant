@@ -5,7 +5,8 @@ import './Auth.css';
 export default function Auth({ onLogin }) {
   const [mode, setMode] = useState('login');
   const [username, setUsername] = useState('');
-  const [email, setEmail] = useState('');
+  const [firstName, setFirstName] = useState('');
+  const [lastName, setLastName] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -17,15 +18,16 @@ export default function Auth({ onLogin }) {
     try {
       const name = username.trim().toLowerCase();
       if (mode === 'create') {
-        await createUser(name, password, email.trim());
+        await createUser(name, password, firstName.trim(), lastName.trim());
         setError('');
         setMode('login');
         setPassword('');
-        setEmail('');
+        setFirstName('');
+        setLastName('');
       } else {
         const user = await findUser(name, password);
         if (!user) throw new Error('User not found or invalid password');
-        onLogin(user.username);
+        onLogin(user);
       }
     } catch (err) {
       try {
@@ -47,6 +49,26 @@ export default function Auth({ onLogin }) {
           <p className="auth-subtitle">Yale · Modern</p>
         </div>
         <form onSubmit={handleSubmit} className="auth-form">
+          {mode === 'create' && (
+            <div className="auth-name-row">
+              <input
+                type="text"
+                placeholder="First name"
+                value={firstName}
+                onChange={(e) => setFirstName(e.target.value)}
+                required
+                autoComplete="given-name"
+              />
+              <input
+                type="text"
+                placeholder="Last name"
+                value={lastName}
+                onChange={(e) => setLastName(e.target.value)}
+                required
+                autoComplete="family-name"
+              />
+            </div>
+          )}
           <input
             type="text"
             placeholder="Username"
@@ -55,16 +77,6 @@ export default function Auth({ onLogin }) {
             required
             autoComplete="username"
           />
-          {mode === 'create' && (
-            <input
-              type="email"
-              placeholder="Email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
-              autoComplete="email"
-            />
-          )}
           <input
             type="password"
             placeholder="Password"

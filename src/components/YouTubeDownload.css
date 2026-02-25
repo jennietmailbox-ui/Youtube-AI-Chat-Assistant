@@ -1,0 +1,299 @@
+.yt-download {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+}
+
+.yt-download-header {
+  padding: 1.2rem 1.8rem 1rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  flex-shrink: 0;
+}
+
+.yt-download-header h2 {
+  font-family: 'Inter', sans-serif;
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: #fff;
+  margin: 0 0 0.25rem;
+}
+
+.yt-download-subtitle {
+  font-family: 'Inter', sans-serif;
+  font-size: 0.82rem;
+  color: rgba(255, 255, 255, 0.4);
+  margin: 0;
+}
+
+.yt-download-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 1.4rem 1.8rem;
+}
+
+.yt-download-body::-webkit-scrollbar {
+  width: 4px;
+}
+.yt-download-body::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 2px;
+}
+
+/* ── Form ─────────────────────────────────────────────────────────────────── */
+
+.yt-form-row {
+  display: flex;
+  gap: 0.65rem;
+  align-items: center;
+}
+
+.yt-input {
+  padding: 0.78rem 1rem;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 12px;
+  font-family: 'Inter', sans-serif;
+  font-size: 0.93rem;
+  color: #fff;
+  transition: border-color 0.2s, background 0.2s;
+}
+
+.yt-input::placeholder {
+  color: rgba(255, 255, 255, 0.3);
+}
+
+.yt-input:focus {
+  outline: none;
+  border-color: rgba(239, 68, 68, 0.6);
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.yt-input:disabled {
+  opacity: 0.5;
+}
+
+.yt-input-url {
+  flex: 1;
+}
+
+.yt-input-max {
+  width: 80px;
+  text-align: center;
+  flex-shrink: 0;
+}
+
+/* Hide spin buttons on number input */
+.yt-input-max::-webkit-inner-spin-button,
+.yt-input-max::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+.yt-input-max {
+  -moz-appearance: textfield;
+}
+
+.yt-btn {
+  padding: 0.78rem 1.3rem;
+  border: 1px solid;
+  border-radius: 12px;
+  font-family: 'Inter', sans-serif;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.18s, box-shadow 0.18s;
+  flex-shrink: 0;
+}
+
+.yt-btn-download {
+  background: rgba(239, 68, 68, 0.75);
+  border-color: rgba(239, 68, 68, 0.4);
+  color: #fff;
+}
+
+.yt-btn-download:hover:not(:disabled) {
+  background: rgba(239, 68, 68, 1);
+  box-shadow: 0 4px 20px rgba(239, 68, 68, 0.35);
+}
+
+.yt-btn-download:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.yt-btn-stop {
+  background: rgba(248, 113, 113, 0.18);
+  border-color: rgba(248, 113, 113, 0.4);
+  color: #fca5a5;
+}
+
+.yt-btn-stop:hover {
+  background: rgba(248, 113, 113, 0.3);
+}
+
+.yt-btn-save {
+  background: rgba(52, 211, 153, 0.2);
+  border-color: rgba(52, 211, 153, 0.35);
+  color: #6ee7b7;
+  padding: 0.55rem 1.1rem;
+  font-size: 0.85rem;
+}
+
+.yt-btn-save:hover {
+  background: rgba(52, 211, 153, 0.35);
+  box-shadow: 0 4px 16px rgba(52, 211, 153, 0.2);
+}
+
+/* ── Progress ─────────────────────────────────────────────────────────────── */
+
+.yt-progress-section {
+  margin-top: 1.4rem;
+}
+
+.yt-progress-bar-track {
+  width: 100%;
+  height: 6px;
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.yt-progress-bar-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #ef4444, #f97316);
+  border-radius: 3px;
+  transition: width 0.3s ease;
+}
+
+.yt-progress-bar-fill[data-indeterminate] {
+  width: 100% !important;
+  animation: yt-indeterminate 1.5s ease-in-out infinite;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(239, 68, 68, 0.6) 50%,
+    transparent 100%
+  );
+  background-size: 200% 100%;
+}
+
+@keyframes yt-indeterminate {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+.yt-progress-text {
+  font-family: 'Inter', sans-serif;
+  font-size: 0.82rem;
+  color: rgba(255, 255, 255, 0.55);
+  margin: 0.6rem 0 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ── Error ────────────────────────────────────────────────────────────────── */
+
+.yt-error {
+  margin-top: 1.2rem;
+  padding: 0.75rem 1rem;
+  background: rgba(248, 113, 113, 0.1);
+  border: 1px solid rgba(248, 113, 113, 0.25);
+  border-radius: 10px;
+  font-family: 'Inter', sans-serif;
+  font-size: 0.87rem;
+  color: #fca5a5;
+}
+
+/* ── Result ───────────────────────────────────────────────────────────────── */
+
+.yt-result {
+  margin-top: 1.4rem;
+}
+
+.yt-result-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 1rem;
+}
+
+.yt-result-header h3 {
+  font-family: 'Inter', sans-serif;
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: #fff;
+  margin: 0;
+}
+
+.yt-result-count {
+  font-family: 'Inter', sans-serif;
+  font-size: 0.78rem;
+  color: rgba(255, 255, 255, 0.4);
+}
+
+.yt-result-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.yt-video-card {
+  display: flex;
+  gap: 0.85rem;
+  padding: 0.75rem;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 12px;
+  transition: background 0.15s;
+}
+
+.yt-video-card:hover {
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.yt-video-thumb {
+  width: 120px;
+  height: 68px;
+  object-fit: cover;
+  border-radius: 8px;
+  flex-shrink: 0;
+}
+
+.yt-video-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.yt-video-title {
+  display: block;
+  font-family: 'Inter', sans-serif;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: #fff;
+  text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-bottom: 0.3rem;
+}
+
+.yt-video-title:hover {
+  color: #93c5fd;
+  text-decoration: underline;
+}
+
+.yt-video-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.85rem;
+  font-family: 'Inter', sans-serif;
+  font-size: 0.74rem;
+  color: rgba(255, 255, 255, 0.4);
+}
+
+.yt-has-transcript {
+  color: #6ee7b7;
+  font-weight: 600;
+}

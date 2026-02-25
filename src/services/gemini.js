@@ -1,9 +1,10 @@
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import { CSV_TOOL_DECLARATIONS } from './csvTools';
+import { JSON_TOOL_DECLARATIONS } from './jsonTools';
 
 const genAI = new GoogleGenerativeAI(process.env.REACT_APP_GEMINI_API_KEY || '');
 
-const MODEL = 'gemini-2.0-flash';
+const MODEL = 'gemini-2.5-flash';
 
 const SEARCH_TOOL = { googleSearch: {} };
 const CODE_EXEC_TOOL = { codeExecution: {} };
@@ -33,7 +34,7 @@ async function loadSystemPrompt() {
 // useCodeExecution: pass true to use codeExecution tool (CSV/analysis),
 //                   false (default) to use googleSearch tool.
 // Note: Gemini does not support both tools simultaneously.
-export const streamChat = async function* (history, newMessage, imageParts = [], useCodeExecution = false) {
+export const streamChat = async function* (history, newMessage, imageParts = [], useCodeExecution = false, userName = '') {
   const systemInstruction = await loadSystemPrompt();
   const tools = useCodeExecution ? [CODE_EXEC_TOOL] : [SEARCH_TOOL];
   const model = genAI.getGenerativeModel({
@@ -46,11 +47,13 @@ export const streamChat = async function* (history, newMessage, imageParts = [],
     parts: [{ text: m.content || '' }],
   }));
 
+  const nameContext = userName ? `\n\nThe user's name is "${userName}". Greet them by name in your first reply.` : '';
+
   const chatHistory = systemInstruction
     ? [
         {
           role: 'user',
-          parts: [{ text: `Follow these instructions in every response:\n\n${systemInstruction}` }],
+          parts: [{ text: `Follow these instructions in every response:\n\n${systemInstruction}${nameContext}` }],
         },
         { role: 'model', parts: [{ text: "Got it! I'll follow those instructions." }] },
         ...baseHistory,
@@ -128,7 +131,7 @@ export const streamChat = async function* (history, newMessage, imageParts = [],
 // executeFn(toolName, args) → plain JS object with the result
 // Returns the final text response from the model.
 
-export const chatWithCsvTools = async (history, newMessage, csvHeaders, executeFn) => {
+export const chatWithCsvTools = async (history, newMessage, csvHeaders, executeFn, userName = '') => {
   const systemInstruction = await loadSystemPrompt();
   const model = genAI.getGenerativeModel({
     model: MODEL,
@@ -140,11 +143,13 @@ export const chatWithCsvTools = async (history, newMessage, csvHeaders, executeF
     parts: [{ text: m.content || '' }],
   }));
 
+  const nameContext = userName ? `\n\nThe user's name is "${userName}". Greet them by name in your first reply.` : '';
+
   const chatHistory = systemInstruction
     ? [
         {
           role: 'user',
-          parts: [{ text: `Follow these instructions in every response:\n\n${systemInstruction}` }],
+          parts: [{ text: `Follow these instructions in every response:\n\n${systemInstruction}${nameContext}` }],
         },
         { role: 'model', parts: [{ text: "Got it! I'll follow those instructions." }] },
         ...baseHistory,
@@ -186,6 +191,123 @@ export const chatWithCsvTools = async (history, newMessage, csvHeaders, executeF
     response = (
       await chat.sendMessage([
         { functionResponse: { name, response: { result: toolResult } } },
+      ])
+    ).response;
+  }
+
+  return { text: response.text(), charts, toolCalls };
+};
+
+// ── Image generation via Gemini ──────────────────────────────────────────────
+
+async function generateImageApi(prompt, anchorImage = null) {
+  try {
+    const payload = { prompt };
+    if (anchorImage) {
+      payload.anchorImage = anchorImage.data;
+      payload.anchorMimeType = anchorImage.mimeType;
+    }
+    const res = await fetch('/api/generate-image', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok) return { error: data.error || `Image generation failed (${res.status})` };
+    return {
+      _renderType: 'generated_image',
+      imageData: data.imageData,
+      mimeType: data.mimeType || 'image/png',
+      prompt,
+    };
+  } catch (err) {
+    return { error: `Image generation error: ${err.message}` };
+  }
+}
+
+// ── Function-calling chat for JSON (YouTube) tools ───────────────────────────
+
+export const chatWithJsonTools = async (history, newMessage, executeFn, userName = '', imageParts = []) => {
+  const systemInstruction = await loadSystemPrompt();
+  const model = genAI.getGenerativeModel({
+    model: MODEL,
+    tools: [{ functionDeclarations: JSON_TOOL_DECLARATIONS }],
+  });
+
+  const baseHistory = history.map((m) => ({
+    role: m.role === 'user' ? 'user' : 'model',
+    parts: [{ text: m.content || '' }],
+  }));
+
+  const nameContext = userName
+    ? `\n\nThe user's name is "${userName}". Greet them by name in your first reply.`
+    : '';
+
+  const chatHistory = systemInstruction
+    ? [
+        {
+          role: 'user',
+          parts: [{ text: `Follow these instructions in every response:\n\n${systemInstruction}${nameContext}` }],
+        },
+        { role: 'model', parts: [{ text: "Got it! I'll follow those instructions." }] },
+        ...baseHistory,
+      ]
+    : baseHistory;
+
+  const chat = model.startChat({ history: chatHistory });
+
+  // Build message parts: text + any attached images so Gemini can see them
+  const msgParts = [{ text: newMessage }];
+  for (const img of imageParts) {
+    msgParts.push({ inlineData: { mimeType: img.mimeType || 'image/png', data: img.data } });
+  }
+
+  let response = (await chat.sendMessage(msgParts)).response;
+
+  const charts = [];
+  const toolCalls = [];
+
+  for (let round = 0; round < 5; round++) {
+    const parts = response.candidates?.[0]?.content?.parts || [];
+    const funcCall = parts.find((p) => p.functionCall);
+    if (!funcCall) break;
+
+    const { name, args } = funcCall.functionCall;
+    console.log('[JSON Tool]', name, args);
+
+    let toolResult;
+    let resultForGemini;
+
+    if (name === 'generateImage') {
+      const anchor = imageParts[0] || null;
+      toolResult = await generateImageApi(args.prompt, anchor);
+      resultForGemini = toolResult.error
+        ? { error: toolResult.error }
+        : { success: true, description: `Image generated for: "${args.prompt}"` };
+    } else {
+      toolResult = executeFn(name, args);
+      if (name === 'plot_metric_vs_time' && toolResult._renderType) {
+        resultForGemini = {
+          success: true, metric: toolResult.metric, dataPoints: toolResult.data.length,
+          description: `Chart rendered: ${toolResult.metric} over time for ${toolResult.data.length} videos`,
+        };
+      } else if (name === 'play_video' && toolResult._renderType) {
+        resultForGemini = {
+          title: toolResult.title, url: toolResult.url,
+          views: toolResult.views, duration: toolResult.duration,
+          description: `Video card displayed: "${toolResult.title}"`,
+        };
+      } else {
+        resultForGemini = toolResult;
+      }
+    }
+
+    toolCalls.push({ name, args, result: toolResult });
+    if (toolResult?._renderType) charts.push(toolResult);
+
+    response = (
+      await chat.sendMessage([
+        { functionResponse: { name, response: { result: resultForGemini } } },
       ])
     ).response;
   }

@@ -41,6 +41,16 @@
   text-transform: uppercase;
 }
 
+.auth-name-row {
+  display: flex;
+  gap: 0.65rem;
+}
+
+.auth-name-row input {
+  flex: 1;
+  min-width: 0;
+}
+
 .auth-form input {
   width: 100%;
   padding: 0.82rem 1rem;
